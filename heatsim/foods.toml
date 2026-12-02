@@ -1,0 +1,230 @@
+# 가열 시뮬레이터 설정 (heatsim.py).
+# ★ 표시는 실측 없이 문헌 범위에서 고른 가정값이다. 실험 3회로 보정하는 값은 출력 배율 θ_P와 증발 배율 θ_E뿐이고
+#   (heatsim.py calibrate), 나머지 ★는 study 명령이 "틀렸을 때도 3회 보정으로 충분한가"를 시험하는 범위가 된다.
+# 결과는 C파트 시간식 t = a'·x + b (A_PART_SPEC §9)의 값이다. 보정 전에는 첫 실험용 출발값일 뿐이다.
+
+[oven]
+rated_w = 700          # ★ 전자레인지 정격 출력 (라벨 값으로 바꿀 것). IEC 60705: 물 1 kg에 들어가는 출력
+load_m0_kg = 0.10      # ★ 부하가 작을수록 흡수가 준다: η(m) = (1 − e^(−m/m0)) / (1 − e^(−1/m0))
+ice_absorb = 0.30      # ★ 언 부분의 흡수 비율 (얼음은 마이크로파를 거의 안 먹는다)
+h_top = 10.0           # ★ 윗면 대류 열전달 (W/m²K)
+t_air = 40.0           # ★ 가열 중 조리실 공기 (°C). 김과 마그네트론 열로 실온보다 높다
+dial_step_s = 10       # 다이얼 격자 (display.layout grid 간격과 맞출 것)
+power_levels = [100, 70, 50]   # ★ 시험할 출력 단계(%). 전자레인지에 출력 단계가 없으면 [100]만
+duty_period_s = 20     # ★ 출력 단계에서 마그네트론 켜짐/꺼짐 주기
+
+[evap]
+air_rh = 0.8           # ★ 가열 중 조리실 공기 상대습도 (김이 찬다)
+aw_ref = 0.5           # ★ 겉 칸의 물이 처음의 이 비율 밑으로 마르면 증발이 줄기 시작
+diff_m2_s = 5e-9       # ★ 음식 안 수분 이동 계수
+dry_ratio = 0.10       # ★ 물이 처음의 이 비율 밑이면 마른 칸: 100 °C에서 멈추지 않고 더 오른다 (탐)
+
+[target]
+stand_s = 60           # 끄고 나서 기다리는 시간 (열이 안쪽으로 퍼짐)
+cold_margin_c = 15     # 냉점(가장 찬 곳)이 T_f − 이 값 이상이어야 "다 데워짐"
+skin_mm = 2.0          # ★ 냉점은 윗면 이 두께를 뺀 안쪽에서 찾는다 (겉 껍질은 증발로 잠깐 식는다. 위생 기준은 속 온도)
+sensor_err_c = 2.0     # IR 센서 오차 (0.5 cm에서 실측 ±2 °C)
+rep_T0 = { chilled = 4, frozen = -18 }   # 요약 표에 쓰는 대표 시작 온도
+
+[quality]
+max_loss_pct = 6.0     # ★ 수분 손실 상한 (넘으면 마르고 질겨짐). 프로파일에서 덮어쓸 수 있다
+burn_c = 130           # ★ 마른 칸이 이 온도를 넘으면 탐·딱딱해짐
+edge_factor = 1.8      # ★ 음식 모서리는 전자기장이 몰려 출력이 이 배수. 탐(burn_c)은 모서리 기준
+
+[measure]              # 실험 3회에서 재는 값의 오차 (calibrate·study가 가중치로 쓴다)
+core_sigma_c = 1.0     # ★ 탐침 온도계 (음식 한가운데)
+surface_sigma_c = 2.0  # IR 센서 (실측 ±2 °C)
+mass_sigma_g = 0.5     # ★ 주방 저울
+
+[study]                # 가상 실험: ★ 값을 이 범위에서 흔든 "가짜 현실"로 3회 보정이 충분한지 본다
+trials = 8
+profiles = ["chicken/frozen", "pizza/frozen", "dosirak/chilled"]
+rated = [0.85, 1.15]   # 배율 범위 (균등분포)
+ice_absorb = [0.6, 1.6]
+dp = [0.7, 1.4]
+c = [0.93, 1.07]
+evap = [0.5, 5.0]       # 실제 전자레인지는 김이 밀려나와 모델보다 많이 마를 수 있다
+diff = [0.3, 3.0]
+area_bias = [1.04, 1.12]   # foodcv 면적 / 참 면적 (§4.8 +4–11%, 스케일 +0.5%)
+k_mass = [0.85, 1.15]      # 참 질량 / k_mass 가정 (면적 품목)
+unit_mass = [0.97, 1.05]   # 참 질량 / 표기 질량 (정량 품목)
+ir_bias = [-1.5, 1.5]      # IR 고정 치우침 (°C). 실측 ±2 °C를 치우침 + 잡음으로 나눴다
+ir_noise = 0.7             # IR 잡음 σ (°C)
+
+[phase]
+t_solidus = -5.0       # ★ 이 아래는 전부 언 상태
+t_liquidus = -1.0      # ★ 이 위는 전부 녹은 상태
+latent_j_kg = 334000   # 물의 융해열
+
+# 재료 물성 ★ (rho kg/m³, water 질량비, c J/kgK, k W/mK, dp = 마이크로파 침투 깊이 cm, max_c = 품질 상한 °C)
+[material.rice]
+rho = 800
+water = 0.62
+c_thawed = 3400
+c_frozen = 1900
+k_thawed = 0.40
+k_frozen = 1.00
+dp_thawed_cm = 1.0
+dp_frozen_cm = 8.0
+
+[material.mixed]       # 도시락: 밥 + 반찬
+rho = 850
+water = 0.65
+c_thawed = 3400
+c_frozen = 1900
+k_thawed = 0.45
+k_frozen = 1.10
+dp_thawed_cm = 1.0
+dp_frozen_cm = 8.0
+
+[material.fishcake]
+rho = 1050
+water = 0.70
+c_thawed = 3500
+c_frozen = 1950
+k_thawed = 0.45
+k_frozen = 1.20
+dp_thawed_cm = 0.9
+dp_frozen_cm = 8.0
+
+[material.chicken]     # 튀긴 닭 (튀김옷 포함)
+rho = 1000
+water = 0.55
+c_thawed = 3100
+c_frozen = 1800
+k_thawed = 0.45
+k_frozen = 1.20
+dp_thawed_cm = 1.0
+dp_frozen_cm = 8.0
+
+[material.crust]       # 피자 도우
+rho = 600
+water = 0.40
+c_thawed = 2700
+c_frozen = 1650
+k_thawed = 0.30
+k_frozen = 0.70
+dp_thawed_cm = 1.4
+dp_frozen_cm = 10.0
+
+[material.cheese]      # 모차렐라 + 소스. 염분이 많아 마이크로파를 잘 먹는다
+rho = 1050
+water = 0.48
+c_thawed = 2800
+c_frozen = 1900
+k_thawed = 0.35
+k_frozen = 0.60
+dp_thawed_cm = 0.6
+dp_frozen_cm = 6.0
+max_c = 90             # ★ 가운데 치즈층이 이 위면 기름이 갈라지고 끓어 넘친다 (모서리는 탐만 본다)
+
+[material.dumpling]
+rho = 950
+water = 0.60
+c_thawed = 3300
+c_frozen = 1850
+k_thawed = 0.45
+k_frozen = 1.10
+dp_thawed_cm = 1.0
+dp_frozen_cm = 8.0
+
+# 프로파일: (class_id, state) 하나마다 한 블록. T_f는 목표 평균 온도.
+# 정량 품목(uses_area = false): mass_g, thickness_cm 고정, T0만 바꿔 본다.
+# 면적 품목: 조각 하나의 면적 piece_cm2 × 개수 count. 질량 = k_mass · Σ A_i^γ (g).
+#   γ = 1이면 k_mass는 면적 밀도(g/cm²), γ = 3/2이면 g/cm³. 둘 다 ★ (실험 X3 저울 측정으로 정해진다)
+#   두께 = 조각 질량 / (평균 rho · 조각 면적).
+# layers: 위에서부터 [{material, frac}] (frac = 두께 비율). 없으면 material 하나.
+
+[[profile]]
+class_id = "samgak_gimbap"
+state = "chilled"
+material = "rice"
+uses_area = false
+T_f = 70
+mass_g = 110           # ★ 제품 표기 중량으로 바꿀 것
+thickness_cm = 3.0
+T0 = [0, 4, 8, 12]
+
+[[profile]]
+class_id = "dosirak"
+state = "chilled"
+material = "mixed"
+uses_area = false
+T_f = 70
+mass_g = 450           # ★
+thickness_cm = 3.0
+T0 = [0, 4, 8, 12]
+
+[[profile]]
+class_id = "hotbar"
+state = "chilled"
+material = "fishcake"
+uses_area = false
+T_f = 70
+mass_g = 90            # ★
+thickness_cm = 2.5
+T0 = [0, 4, 8, 12]
+
+[[profile]]
+class_id = "chicken"
+state = "chilled"
+material = "chicken"
+uses_area = true
+gamma = 1.5
+T_f = 70
+k_mass = 0.55          # ★ g/cm³: 조각 질량 = 0.55 · A^1.5 (A = 20 cm²면 49 g)
+piece_cm2 = [12, 16, 20, 25, 30]
+count = [3, 5]
+T0 = [0, 4, 8, 12]
+max_loss_pct = 5.0     # ★ 튀김옷이 질겨지기 전
+
+[[profile]]
+class_id = "chicken"
+state = "frozen"
+material = "chicken"
+uses_area = true
+gamma = 1.5
+T_f = 70
+k_mass = 0.55
+piece_cm2 = [12, 16, 20, 25, 30]
+count = [3, 5]
+T0 = [-22, -18, -14]
+max_loss_pct = 5.0
+
+[[profile]]
+class_id = "pizza"
+state = "frozen"
+layers = [{ material = "cheese", frac = 0.25 }, { material = "crust", frac = 0.75 }]
+uses_area = true
+gamma = 1.0
+T_f = 70
+k_mass = 0.80          # ★ g/cm² (두께 약 1.1 cm)
+piece_cm2 = [60, 100, 150, 200, 280]
+count = [1]
+T0 = [-22, -18, -14]
+max_loss_pct = 5.0     # ★ 도우가 딱딱해지기 전
+
+[[profile]]
+class_id = "dumpling"
+state = "frozen"
+material = "dumpling"
+uses_area = true
+gamma = 1.0
+T_f = 70
+k_mass = 1.90          # ★ g/cm² (만두 하나 14 cm² → 27 g, 두께 2 cm)
+piece_cm2 = [14]
+count = [3, 5, 7, 10]
+T0 = [-22, -18, -14]
+max_loss_pct = 8.0     # ★ 만두피가 마르기 전
+
+[[profile]]
+class_id = "fried_rice"
+state = "frozen"
+material = "rice"
+uses_area = true
+gamma = 1.0
+T_f = 70
+k_mass = 1.50          # ★ g/cm² (펼친 두께 1.9 cm)
+piece_cm2 = [120, 160, 200, 260]
+count = [1]
+T0 = [-22, -18, -14]

@@ -1,5 +1,42 @@
 # CHANGELOG
 
+## API 4 (2026-12-01)
+
+빨간 기준 원을 뺐다. 스케일은 자로 잰 접시 지름에서 나온다. C파트가 영향을 받는다. 근거 수치는 `A_PART_SPEC.md` §4.10.
+
+### 공개 헤더
+
+- `FCV_API_VERSION` 3 → 4.
+- `area_params`: `ref_cm2` → `plate_cm2`(접시 실제 면적). `plate_margin`, `plate_tol` 추가.
+  `red_k`, `red_min`, `fill_tol`, `count_tol`, `ref_dilate` 삭제. 필드 순서가 바뀌었다.
+- `area_result`: `ref_px`(int), `ref_fill` → `plate_r`(float, 이 영상에서 잰 접시 반지름 px). 뒤 필드의 오프셋이 바뀐다.
+- `AREA_REF_MISSING`·`AREA_REF_CHANGED`·`AREA_REF_MERGED`(1–3)는 번호만 남고 더 나오지 않는다.
+
+### 동작
+
+- `area_calibrate`: 스케일 `s = A_plate / N_plate`(빈 접시의 접시 색 픽셀 수). 접시가 `area.cfg` 자리에 없으면
+  `AREA_REF_MISSING` 대신 `AREA_PLATE_MOVED`.
+- `area_measure`: 판정 순서가 조명 → 테두리 띠(안·밖) → 접시 반지름 변화(카메라 높이). 셋 다 `AREA_LIGHT_CHANGED`/`AREA_PLATE_MOVED`.
+- 빨간 음식도 그냥 음식으로 센다. 기준 원 주변 제외 영역이 없어져 ROI 전체를 센다.
+- 합성 영상 평균 치우침이 약 0.5%p 늘었다(스케일 +0.46%, §4.10). 시간 계수는 다시 학습한다.
+
+### 파일 형식
+
+- `area.cfg`: `ref_diameter_cm` → `plate_diameter_cm`(필수). `plate_margin_px`, `plate_tol` 추가. `red_k`, `red_min`, `fill_tol`, `count_tol`, `ref_dilate` 삭제.
+
+### Python 래퍼·도구
+
+- `AreaResult.ref_px`, `ref_fill` → `plate_r`.
+- `calib_tool.py`는 `area.cfg`의 `plate_margin_px`를 읽어 `plate_r`을 쓴다.
+- 버그 수정: 모델·레이아웃 경로를 Windows에서 ANSI 코드 페이지로 넘긴다(`c_path`). 전에는 UTF-8이라 한글이 든 경로에서 `FCV_E_FILE`이 났다.
+- `sim_area.render()`: 기준 원 관련 인자(`D_cm`, `ref_ang`, `occl`, `food_touch_ref`, `touch_scale`, `food_gap_cm`) 삭제, `cam_zoom` 추가.
+
+### C파트 요청
+
+- 새 `foodcv.dll`·`tools/foodcv.py`·`config/area.cfg`를 같이 바꾼다(래퍼가 API 4를 확인한다).
+- `AREA_REF_*` 안내 문구를 `AREA_PLATE_MOVED`(보정·측정) 안내로 바꾼다(§4.4).
+- 학습 사진과 시간 계수 a′, b는 기준 원 없는 접시에서 다시 잰다.
+
 ## API 3 (2026-11-04)
 
 C파트가 영향을 받는 변경이다. 근거 수치는 `A_PART_SPEC.md` §4.9.

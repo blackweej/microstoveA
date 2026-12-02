@@ -1,0 +1,4 @@
+﻿class_id,state,piece_cm2,count,parts_cm2,mass_g,T0,level,time_s,core_c,surface_c,loss_g
+pizza,frozen,60,1,,,,100,100,,,
+pizza,frozen,150,1,,,,100,120,,,
+pizza,frozen,280,1,,,,100,160,,,

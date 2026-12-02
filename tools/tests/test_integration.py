@@ -88,8 +88,8 @@ def test_read_display_needs_exact_frames(make_cv):
 def test_e2e(make_cv):
     cv = make_cv()
     rng = np.random.default_rng(3)
-    empty = sim_area.render("blue", ref_ang=1.0, rng=rng)[0][..., ::-1]
-    food = sim_area.render("blue", ref_ang=1.0, food="pizza", rng=rng)[0][..., ::-1]
+    empty = sim_area.render("blue", rng=rng)[0][..., ::-1]
+    food = sim_area.render("blue", food="pizza", rng=rng)[0][..., ::-1]
     k, name, p, rejected, probs = cv.classify(food)
     assert name == export.CLASSES[k] and abs(probs.sum() - 1) < 1e-5 and probs[k] == p
     assert isinstance(rejected, bool)

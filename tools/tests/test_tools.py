@@ -35,9 +35,9 @@ def test_update_area_cfg(tmp_path):
     assert "plate_r = 186.0" in text and "plate_cx = 320.0" in text
     p = tmp_path / "area.cfg"
     p.write_text(text, encoding="utf-8")
-    with pytest.raises(ValueError, match="ref_diameter_cm"):            # 지름은 아직 ?다
+    with pytest.raises(ValueError, match="plate_diameter_cm"):            # 지름은 아직 ?다
         fc.read_area_cfg(str(p))
-    p.write_text(text.replace("ref_diameter_cm = ?", "ref_diameter_cm = 4.0"), encoding="utf-8")
+    p.write_text(text.replace("plate_diameter_cm = ?", "plate_diameter_cm = 24.0"), encoding="utf-8")
     assert fc.read_area_cfg(str(p))["plate_r"] == 186.0
 
 
@@ -51,8 +51,8 @@ def test_stroke_lines():
 def test_eval_area_on_synthetic_truth(lib):
     m = fc.AreaMeter(lib, sim_area.area_config())
     rng = np.random.default_rng(1)
-    assert m.calibrate(sim_area.render("blue", ref_ang=1.0, rng=rng)[0][..., ::-1]) == fc.AREA_OK
-    frame = sim_area.render("blue", ref_ang=1.0, food="chicken", rng=rng)[0][..., ::-1]
+    assert m.calibrate(sim_area.render("blue", rng=rng)[0][..., ::-1]) == fc.AREA_OK
+    frame = sim_area.render("blue", food="chicken", rng=rng)[0][..., ::-1]
     r = m.measure(frame)
     truth = m.debug_labels().copy()
     assert eval_area.compare(truth, truth) == (1.0, 1.0)
@@ -95,6 +95,6 @@ def test_train_smoke(lib, tmp_path):
     export.export_model(model, path, mu, np.maximum(sigma, 1e-3), tau)
     report = train.report(model, parts, loader, mu, np.maximum(sigma, 1e-3), tau, [], path)
     assert len(report["confusion"]) == len(export.CLASSES)
-    assert fc._check(lib, lib.fcv_init(path.encode())) == 0
+    assert fc._check(lib, lib.fcv_init(fc.c_path(path))) == 0
     assert lib.fcv_model_hash() == report["model_hash"]
     lib.fcv_free()

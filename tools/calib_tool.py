@@ -15,7 +15,6 @@ import sys
 
 import numpy as np
 
-PLATE_MARGIN_PX = 6       # §4.6 r는 접시 반지름 − 6 px
 ROI_UNIT = 96             # §5.1
 
 
@@ -45,8 +44,12 @@ def snap_roi(p1, p2, width, height):
 
 
 def update_area_cfg(text, cx, cy, plate_radius):
-    """area.cfg의 접시 값을 바꾼다. 다른 줄은 그대로 둔다."""
-    values = {"plate_cx": f"{cx:.1f}", "plate_cy": f"{cy:.1f}", "plate_r": f"{plate_radius - PLATE_MARGIN_PX:.1f}"}
+    """area.cfg의 접시 값을 바꾼다. 다른 줄은 그대로 둔다. §4.6 r = 접시 반지름 − plate_margin_px"""
+    m = re.search(r"^plate_margin_px\s*=\s*([0-9.]+)", text, re.M)
+    if not m:
+        raise ValueError("area.cfg에 plate_margin_px 값이 없다")
+    margin = float(m.group(1))
+    values = {"plate_cx": f"{cx:.1f}", "plate_cy": f"{cy:.1f}", "plate_r": f"{plate_radius - margin:.1f}"}
     for key, value in values.items():
         text, n = re.subn(rf"\b{key}\s*=\s*\S+", f"{key} = {value}", text)
         if n != 1:

@@ -7,7 +7,7 @@
 #  define FCV_API
 #endif
 
-#define FCV_API_VERSION 3
+#define FCV_API_VERSION 4
 
 /* ---- 공통 ---- */
 enum { FCV_OK = 0, FCV_E_FILE = -1, FCV_E_FORMAT = -2, FCV_E_VERSION = -3,
@@ -32,32 +32,29 @@ FCV_API int  fcv_classify(const uint8_t *img, int w, int h, int stride, int fmt,
 FCV_API void fcv_free(void);
 
 /* ---- 면적 측정 (§4) ---- */
-enum { AREA_OK = 0, AREA_REF_MISSING = 1, AREA_REF_CHANGED = 2,
+enum { AREA_OK = 0, AREA_REF_MISSING = 1, AREA_REF_CHANGED = 2,   /* 1–3: API 4부터 나오지 않음 (번호만 유지) */
        AREA_REF_MERGED = 3, AREA_EMPTY = 4, AREA_LIGHT_CHANGED = 5,
        AREA_PLATE_MOVED = 6, AREA_NOT_EMPTY = 7 };
 #define AREA_MAX_PARTS 16
 
 typedef struct {
-    float ref_cm2;              /* 기준 원 실제 면적 A_ref (cm²) — 자로 잰 지름에서 계산 */
-    float cx, cy, r;            /* 접시 ROI 원 (px) */
-    float red_k; int red_min;   /* 빨강 판정. red_k는 보정 후에도 R ≥ k·G로 쓴다 (§4.3-1) */
+    float plate_cm2;            /* 접시 실제 면적 A_plate (cm²) — 자로 잰 지름에서 계산 */
+    float cx, cy, r;            /* 접시 ROI 원 (px). r = 접시 반지름 − plate_margin */
+    float plate_margin;         /* 접시 가장자리 ↔ ROI 거리 (px). 바깥 띠는 가장자리 밖으로 같은 거리 */
+    float plate_tol;            /* |ΔR/R_cal| 허용치 → AREA_PLATE_MOVED (카메라 높이 변화) */
     float chroma_tol;           /* τ_c */
     float shade_lo, shade_hi;   /* β 허용 범위 */
     int   min_part_px;          /* 조각 최소 픽셀 수 */
-    float fill_tol;             /* |F − 1| 허용치 → AREA_REF_MERGED */
-    float count_tol;            /* |N_ref/N_cal − 1| 허용치 → AREA_REF_CHANGED */
-    int   ref_dilate;           /* 기준 원 주변 제외 폭 (px) */
     float light_lo, light_hi;   /* 접시 β 중앙값 허용 범위 → AREA_LIGHT_CHANGED */
-    float edge_tol;             /* ROI 테두리 띠의 비접시 비율 상한 → AREA_PLATE_MOVED */
+    float edge_tol;             /* 테두리 띠(안·밖)의 틀린 픽셀 비율 상한 → AREA_PLATE_MOVED */
     float empty_tol;            /* 보정 영상의 비접시 비율 상한 → AREA_NOT_EMPTY */
 } area_params;
 
 typedef struct {
     int   status;               /* AREA_* (함수 반환값과 별개) */
     float food_cm2;             /* A = s · Σ N_i */
-    float scale;                /* s = A_ref / N_ref  (cm²/px) */
-    int   ref_px;               /* N_ref */
-    float ref_fill;             /* F */
+    float scale;                /* s = A_plate / N_plate  (cm²/px, 보정 때 정해짐) */
+    float plate_r;              /* 이 영상에서 잰 접시 반지름 R (px) */
     int   n_parts;              /* 조각 수 (AREA_MAX_PARTS 초과 가능) */
     float part_cm2[AREA_MAX_PARTS];   /* 조각별 면적, 내림차순, 앞 16개 */
     float part_fill[AREA_MAX_PARTS];  /* 조각별 F, part_cm2와 같은 순서 (§10 조각 합침) */

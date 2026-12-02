@@ -36,6 +36,8 @@ This Windows machine has no `gcc` or `make`. Use the project venv instead, which
 
 `conftest.py` rebuilds `foodcv.dll`, so two pytest runs cannot overlap on Windows (the DLL is locked while loaded). The venv has headless OpenCV, so `calib_tool.py` needs `opencv-python` to open windows. Long bash heredocs fail to parse in this environment, so write files with the Write tool.
 
+`heatsim/` is a standalone microwave heating simulator, outside Part A, that gives starting values for Part C's time formula (§9). Values marked ★ in `heatsim/foods.toml` are assumptions.
+
 ## Hard rules (§0)
 
 - `src/` uses only the C11 standard library (`stdint.h`, `stdlib.h`, `string.h`, `math.h`, `stdio.h`). No OpenCV, BLAS, or threads.
@@ -57,14 +59,14 @@ display webcam ─frames─▶ seg_read ×5 ─▶ seg_vote ─seconds─▶ Par
 
 There are three independent C subsystems behind one header. `tools/foodcv.py` is the ctypes wrapper Part C imports. Every function needs `argtypes`/`restype`, or 64-bit Windows truncates pointers.
 
-**Area (`src/area.c`, §4).** A red filled circle on a matte blue plate is both the scale reference and the occlusion check. `area_calibrate` takes one empty-plate photo and stores the circle's pixel count, plate chromaticity, and an illumination map. `area_measure` then counts non-plate pixels as food.
-- Port from `reference/area.c` with unified error codes, and change only what §4.9 lists. Any other behaviour change needs the `tests/test_area.c` criteria first.
-- The port must also add what the prototype lacks: reject `GRAY8` with `FCV_E_ARG` (§3), and move the redness calculation into `static inline float marker_score(int R, int G, int B)` (§10).
-- The prototype's occlusion numbers came from a white plate (`render()` defaults to white), but the operating plate is blue. On blue, ρ alone marks brown food as red, which is why §4.3-1 adds `R ≥ red_k·G`. Do not remove it.
-- The check order in §4.3 is load-bearing. Shape (F) alone misses occlusion: a straight 20% cover still gives F = 0.979. The pixel-count check catches that, so do not reorder them.
-- The light and plate-move checks (§4.3-5a, 5b) exist because both failures leave the reference circle intact, so without them a wrong area comes back as `AREA_OK`.
+**Area (`src/area.c`, §4).** API 4 (2026-12-01) removed the red reference circle. The scale comes from the ruler-measured plate diameter (`plate_diameter_cm` in `area.cfg`) and the camera height is fixed. `area_calibrate` takes one empty-plate photo and stores plate chromaticity, an illumination map, and the plate pixel count N_plate, giving `s = A_plate / N_plate`. `area_measure` then counts non-plate pixels in the ROI as food.
+- Zones around the plate edge (§4.1): ROI (d ≤ r), inner band, edge ring (r < d ≤ r + 2·margin), outer band. The inner band must be plate and the outer band must not.
+- The check order in §4.3 is load-bearing: light, then the inner/outer bands, then the plate-radius change ΔR from the ring count. With no reference circle these are the only defence against a silently wrong `AREA_OK`. The inner band alone misses the camera moving *closer*, so do not remove the outer band or the ring check.
+- The scale is biased by about +0.46% (chroma cut at about 76% edge mixing). Do not correct it. It is constant for a fixed rig and below ruler error (§4.10).
+- `AREA_REF_*` (1–3) keep their numbers but are never returned. Calibration returns `AREA_PLATE_MOVED` when the plate is not where `calib_tool.py` recorded it.
 - Do not correct the +4–11% area bias (§4.8). It is constant per class and Part C's time coefficients absorb it. `perim_px` is returned for a possible later correction.
 - `area_measure` returns 0 once computation finishes, and the verdict goes in `out->status`. `AREA_*` verdicts are positive, so they are not errors.
+- GRAY8 input is rejected with `FCV_E_ARG` (§3).
 
 **Classifier (`src/preprocess.c`, `cnn.c`, `weights.c`, §5–7).** A 4-stage CNN (3→16→32→64→64, then GAP and FC to 7 classes, 60,967 parameters).
 - Downscaling is area averaging, never bilinear. ROI is square with a side that is a multiple of 96.
@@ -83,7 +85,7 @@ There are three independent C subsystems behind one header. `tools/foodcv.py` is
 
 Everything is developed without hardware, using image files and synthetic generators (`tools/sim_area.py`, ported from `reference/sim.py`, and `tools/sim_seg.py`). Test IDs and pass criteria are in §13. §4.8 holds the prototype numbers used as the regression baseline, and §4.9 holds the evidence for each change from the prototype. Some tests pin known failures on purpose: T-A6 requires white dumplings on a white plate to stay `AREA_EMPTY`.
 
-T-A tests default to the blue plate and keep food at least 1 cm from the reference circle, so `tools/sim_area.py` must differ from `reference/sim.py` on both points (§13.2). `reference/sim.py` loads `libarea.so` by default (override with the `AREA_LIB` env var, resolved relative to that file).
+T-A tests default to the blue plate. Since API 4 `tools/sim_area.py` draws no reference circle and has `cam_zoom` for camera-height tests (§13.2). `reference/sim.py` loads `libarea.so` by default (override with the `AREA_LIB` env var, resolved relative to that file).
 
 ## Conventions
 

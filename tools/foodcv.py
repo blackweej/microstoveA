@@ -1,13 +1,14 @@
 """foodcv ctypes 래퍼 (§11). C파트가 import해서 쓴다."""
 import ctypes as C
 import math
+import os
 import re
 import warnings
 from dataclasses import dataclass
 
 import numpy as np
 
-API_VERSION = 3
+API_VERSION = 4
 PIX_BGR24, PIX_RGB24, PIX_GRAY8 = 0, 1, 2
 FCV_E_STATE = -6
 AREA_MAX_PARTS = 16
@@ -18,9 +19,9 @@ AREA_LIGHT_CHANGED, AREA_PLATE_MOVED, AREA_NOT_EMPTY = 5, 6, 7
 SEG_STABLE, SEG_UNSTABLE, SEG_INVALID = 0, 1, 2
 VOTE_FRAMES = 5
 
-AREA_KEYS = ("ref_diameter_cm", "plate_cx", "plate_cy", "plate_r", "red_k", "red_min", "chroma_tol",
-             "shade_lo", "shade_hi", "min_part_px", "fill_tol", "count_tol", "ref_dilate",
-             "light_lo", "light_hi", "edge_tol", "empty_tol")
+AREA_KEYS = ("plate_diameter_cm", "plate_cx", "plate_cy", "plate_r", "plate_margin_px", "plate_tol",
+             "chroma_tol", "shade_lo", "shade_hi", "min_part_px", "light_lo", "light_hi", "edge_tol",
+             "empty_tol")
 
 
 class FoodCVError(Exception):
@@ -32,17 +33,16 @@ class FoodCVError(Exception):
 
 
 class _AreaParams(C.Structure):
-    _fields_ = [("ref_cm2", C.c_float), ("cx", C.c_float), ("cy", C.c_float), ("r", C.c_float),
-                ("red_k", C.c_float), ("red_min", C.c_int), ("chroma_tol", C.c_float),
+    _fields_ = [("plate_cm2", C.c_float), ("cx", C.c_float), ("cy", C.c_float), ("r", C.c_float),
+                ("plate_margin", C.c_float), ("plate_tol", C.c_float), ("chroma_tol", C.c_float),
                 ("shade_lo", C.c_float), ("shade_hi", C.c_float), ("min_part_px", C.c_int),
-                ("fill_tol", C.c_float), ("count_tol", C.c_float), ("ref_dilate", C.c_int),
                 ("light_lo", C.c_float), ("light_hi", C.c_float), ("edge_tol", C.c_float),
                 ("empty_tol", C.c_float)]
 
 
 class _AreaResult(C.Structure):
-    _fields_ = [("status", C.c_int), ("food_cm2", C.c_float), ("scale", C.c_float), ("ref_px", C.c_int),
-                ("ref_fill", C.c_float), ("n_parts", C.c_int),
+    _fields_ = [("status", C.c_int), ("food_cm2", C.c_float), ("scale", C.c_float), ("plate_r", C.c_float),
+                ("n_parts", C.c_int),
                 ("part_cm2", C.c_float * AREA_MAX_PARTS), ("part_fill", C.c_float * AREA_MAX_PARTS),
                 ("perim_px", C.c_float), ("touches_edge", C.c_int)]
 
@@ -61,8 +61,7 @@ class AreaResult:
     status_name: str
     food_cm2: float
     scale: float
-    ref_px: int
-    ref_fill: float
+    plate_r: float
     n_parts: int
     part_cm2: list
     part_fill: list
@@ -103,6 +102,13 @@ def load_library(lib_path):
     if version != API_VERSION:
         raise RuntimeError(f"foodcv API {version}, 래퍼는 {API_VERSION}")
     return lib
+
+
+def c_path(path):
+    """C의 fopen에 줄 경로 바이트. Windows fopen은 ANSI 코드 페이지(한국어 Windows는 cp949)로 읽으므로
+    UTF-8로 주면 한글이 든 경로(사용자 폴더 등)를 못 연다."""
+    path = os.fspath(path)
+    return path.encode("mbcs") if os.name == "nt" else os.fsencode(path)
 
 
 def _check(lib, rc):
@@ -157,13 +163,13 @@ def read_layout_options(path):
 
 def _area_params(cfg):
     p = _AreaParams()
-    p.ref_cm2 = math.pi * (cfg["ref_diameter_cm"] / 2) ** 2     # §4.6 ref_cm2 = π(d/2)²
+    p.plate_cm2 = math.pi * (cfg["plate_diameter_cm"] / 2) ** 2     # §4.6 A_plate = π(D/2)²
     p.cx, p.cy, p.r = cfg["plate_cx"], cfg["plate_cy"], cfg["plate_r"]
-    for name in ("red_k", "chroma_tol", "shade_lo", "shade_hi", "fill_tol", "count_tol",
-                 "light_lo", "light_hi", "edge_tol", "empty_tol"):
+    p.plate_margin = cfg["plate_margin_px"]
+    for name in ("plate_tol", "chroma_tol", "shade_lo", "shade_hi", "light_lo", "light_hi", "edge_tol",
+                 "empty_tol"):
         setattr(p, name, cfg[name])
-    for name in ("red_min", "min_part_px", "ref_dilate"):
-        setattr(p, name, int(cfg[name]))
+    p.min_part_px = int(cfg["min_part_px"])
     return p
 
 
@@ -211,7 +217,7 @@ class AreaMeter:
         n = min(r.n_parts, AREA_MAX_PARTS)
         if r.n_parts > AREA_MAX_PARTS:
             warnings.warn(f"조각 {r.n_parts}개: 앞 {AREA_MAX_PARTS}개만 있어 γ ≠ 1이면 ΣA^γ를 계산할 수 없다")
-        return AreaResult(r.status, AREA_STATUS[r.status], r.food_cm2, r.scale, r.ref_px, r.ref_fill, r.n_parts,
+        return AreaResult(r.status, AREA_STATUS[r.status], r.food_cm2, r.scale, r.plate_r, r.n_parts,
                           list(r.part_cm2[:n]), list(r.part_fill[:n]), r.perim_px, r.touches_edge)
 
     def debug_labels(self):
@@ -226,8 +232,8 @@ class AreaMeter:
 class FoodCV:
     def __init__(self, lib_path, weight_path, area_cfg, display_layout, display_quad, roi_cfg):
         self._lib = lib = load_library(lib_path)
-        _check(lib, lib.fcv_init(weight_path.encode()))
-        _check(lib, lib.seg_init(display_layout.encode()))
+        _check(lib, lib.fcv_init(c_path(weight_path)))
+        _check(lib, lib.seg_init(c_path(display_layout)))
         self._area = AreaMeter(lib, read_area_cfg(area_cfg))
         self._roi = (C.c_int * 4)(*read_roi_cfg(roi_cfg))
         self._layout = read_layout_options(display_layout)
